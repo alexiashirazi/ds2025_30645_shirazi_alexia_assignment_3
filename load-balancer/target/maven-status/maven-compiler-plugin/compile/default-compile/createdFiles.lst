@@ -1,0 +1,17 @@
+com\example\demo\DemoApplication.class
+com\example\demo\repositories\UserRepository.class
+com\example\demo\listeners\SyncConsumer.class
+com\example\demo\repositories\DeviceRepository.class
+com\example\demo\dtos\MeasurementMessage.class
+com\example\demo\listeners\MeasurementConsumer.class
+com\example\demo\repositories\DeviceUserMappingRepository.class
+com\example\demo\entities\HourlyConsumption.class
+com\example\demo\repositories\HourlyConsumptionRepository.class
+com\example\demo\entities\Device.class
+com\example\demo\dtos\ConsumptionPointDTO.class
+com\example\demo\entities\DeviceUserMapping.class
+com\example\demo\entities\User.class
+com\example\demo\services\MonitoringService.class
+com\example\demo\dtos\SyncEvent.class
+com\example\demo\config\RabbitConfig.class
+com\example\demo\controllers\MonitoringController.class
