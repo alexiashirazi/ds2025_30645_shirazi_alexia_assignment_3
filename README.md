@@ -1,93 +1,479 @@
-# DS2025_30645_Shirazi_Alexia_Assignment_3
+# ⚡ Microservices Energy Monitoring Platform
 
+A distributed, containerized microservices platform for managing users, smart metering devices, and monitoring energy consumption. The system features a **Load Balanced** ingestion pipeline, **Real-time WebSocket notifications**, and **AI-driven Customer Support**.
 
+---
 
-## Getting started
+## 📚 Table of Contents
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+1. [System Architecture](#-system-architecture)
+2. [Microservices Overview](#-microservices-overview)
+3. [Inter-service Communication](#-inter-service-communication)
+4. [Docker Swarm Setup (Deployment)](#-docker-swarm-setup-deployment)
+5. [API Gateway & Routing](#-api-gateway--routing)
+6. [Project Structure](#-project-structure)
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+---
 
-## Add your files
+## 🏗 System Architecture
 
-* [Create](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#create-a-file) or [upload](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#upload-a-file) files
-* [Add files using the command line](https://docs.gitlab.com/topics/git/add_files/#add-files-to-a-git-repository) or push an existing Git repository with the following command:
+The system is deployed using **Docker Swarm** for orchestration and high availability. It consists of the following functional modules:
+
+* **Traefik**: Reverse Proxy & API Gateway (Entry point on Port 80).
+* **RabbitMQ**: Message broker for asynchronous communication, synchronization, and sensor data load balancing.
+* **PostgreSQL**: Dedicated database instances for each microservice to ensure loose coupling.
+* **React**: Frontend application.
+
+### High-Level Data Flow
+1.  **Sensors** send data to the `Load Balancer`.
+2.  **Load Balancer** routes data to a specific `Monitoring Replica` based on Device ID hashing.
+3.  **Monitoring Service** processes data and triggers `WebSocket` alerts if limits are exceeded.
+4.  **Users** interact via Frontend → Traefik → Microservices.
+
+---
+
+## 🧩 Microservices Overview
+
+### 1. Authentication Service (`authentication`)
+* **Port:** `8082`
+* **Database:** `auth_db`
+* **Responsibilities:** Login, Registration, JWT Token generation.
+* **Events:** Publishes `USER_CREATED`, `USER_DELETED` to sync data across services.
+
+### 2. User Service (`user`)
+* **Port:** `8080`
+* **Database:** `user_db`
+* **Responsibilities:** User management (CRUD), Administrator controls.
+* **Sync:** Listens to Auth events to maintain a local consistency of user IDs.
+
+### 3. Device Service (`device`)
+* **Port:** `8081`
+* **Database:** `device_db`
+* **Responsibilities:** Device inventory, Mapping users to devices.
+* **Events:** Publishes `DEVICE_CREATED`, `MAPPING_CREATED`.
+
+### 4. Load Balancer Service (`load-balancer`)
+* **Type:** Internal Utility Service
+* **Responsibilities:** The entry point for all sensor data.
+* **Routing Logic:** Uses **Consistent Hashing** on `deviceId` to route measurements to specific Monitoring replicas.
+    * Input: `monitoring-measurements-queue`
+    * Output: `ingest-queue-1`, `ingest-queue-2`, `ingest-queue-3`
+
+### 5. Monitoring Service (`monitoring`)
+* **Port:** `8083` (Deployed as 3 Replicas)
+* **Database:** `monitoring_db`
+* **Responsibilities:** Processing energy data, checking for overconsumption (Max Value), Aggregating hourly data.
+* **Scaling:** Deployed as `monitoring-1`, `monitoring-2`, `monitoring-3`, each listening to a dedicated queue.
+
+### 6. WebSocket Service (`websocket`)
+* **Port:** `8085`
+* **Responsibilities:** Pushing real-time notifications to the frontend via STOMP.
+* **Queues:** Consumes `overconsumption-queue` and `ticket-events-queue`.
+
+### 7. Support Service (`support`)
+* **Port:** `8084`
+* **Database:** `support_db`
+* **Responsibilities:** Chat system for users.
+* **AI Integration:** Uses **Google Gemini API** to provide automated responses to user tickets.
+
+---
+
+## 🔄 Inter-service Communication
+
+### Synchronous (REST)
+* **Frontend → Gateway**: All user interactions go through Traefik (Port 80).
+* **Internal**: Minimal direct HTTP calls.
+
+### Asynchronous (RabbitMQ)
+1.  **Data Sync (Fanout Exchange):**
+    * `sync-exchange` broadcasts User/Device changes to all interested services.
+2.  **Sensor Data Pipeline:**
+    * `Sensor` → `monitoring-measurements-queue`
+    * `Load Balancer` → `ingest-queue-{N}`
+    * `Monitoring Replica` → `DB`
+3.  **Alerting:**
+    * `Monitoring` → `overconsumption-queue` → `WebSocket` → `Frontend Toast`
+
+---
+
+## 🐳 Docker Swarm Setup (Deployment)
+
+This project uses **Docker Swarm** to manage replicas and load balancing.
+
+### 1. Prerequisites
+Ensure you are in the root directory.
+```bash
+# Initialize Swarm (run once)
+docker swarm init
+
+# Build the images (Swarm does not build automatically)
+docker-compose build
 
 ```
-cd existing_repo
-git remote add origin https://gitlab.com/alexia.shirazi/ds2025_30645_shirazi_alexia_assignment_3.git
-git branch -M main
-git push -uf origin main
+
+
+
+---
+
+##  Technologies Used
+
+### Backend
+- Java 23
+- Spring Boot 3.3
+- Spring Security + JWT
+- Spring Data JPA + Hibernate
+- Spring AMQP (RabbitMQ)
+- PostgreSQL
+
+### Infrastructure
+- Docker Compose
+- Traefik Gateway
+- RabbitMQ
+- Multi-module Microservices Architecture
+
+### Frontend
+- React (containerized)
+
+
+---
+
+## Project structure
+```
+demo/
+├── .mvn
+│   └── wrapper
+│       └── maven-wrapper.properties
+├── src
+│   ├── main
+│   │   ├── java
+│   │   │   └── com
+│   │   │       └── example
+│   │   │           └── demo
+│   │   │               ├── controllers
+│   │   │               │   └── PersonController.java
+│   │   │               ├── dtos
+│   │   │               │   ├── builders
+│   │   │               │   │   └── PersonBuilder.java
+│   │   │               │   ├── validators
+│   │   │               │   │   ├── annotation
+│   │   │               │   │   │   └── AgeLimit.java
+│   │   │               │   │   └── AgeValidator.java
+│   │   │               │   ├── PersonDetailsDTO.java
+│   │   │               │   └── PersonDTO.java
+│   │   │               ├── entities
+│   │   │               │   └── Person.java
+│   │   │               ├── handlers
+│   │   │               │   ├── exceptions
+│   │   │               │   │   └── model
+│   │   │               │   │       ├── CustomException.java
+│   │   │               │   │       ├── ExceptionHandlerResponseDTO.java
+│   │   │               │   │       └── ResourceNotFoundException.java
+│   │   │               │   └── RestExceptionHandler.java
+│   │   │               ├── repositories
+│   │   │               │   └── PersonRepository.java
+│   │   │               ├── services
+│   │   │               │   └── PersonService.java
+│   │   │               └── DemoApplication.java
+│   │   └── resources
+│   │       ├── static
+│   │       ├── templates
+│   │       └── application.properties
+│   └── test
+│       └── java
+│           └── com
+│               └── example
+│                   └── demo
+│                       └── DemoApplicationTests.java
+├── .gitattributes
+├── .gitignore
+├── HELP.md
+├── mvnw
+├── mvnw.cmd
+├── pom.xml
+└── postman_collection.json
 ```
 
-## Integrate with your tools
+```
 
-* [Set up project integrations](https://gitlab.com/alexia.shirazi/ds2025_30645_shirazi_alexia_assignment_3/-/settings/integrations)
+device/
+├── .idea/
+├── .mvn/
+│   └── wrapper/
+├── src/
+│   └── main/
+│       ├── java/
+│       │   └── com/example/demo/
+│       │       ├── config/
+│       │       │   ├── RabbitConfig.java
+│       │       │   └── SecurityConfig.java
+│       │       ├── controllers/
+│       │       │   ├── DeviceController.java
+│       │       │   └── UserController.java
+│       │       ├── dtos/
+│       │       │   ├── builders/
+│       │       │   │   ├── DeviceBuilder.java
+│       │       │   │   └── UserBuilder.java
+│       │       │   ├── validators/
+│       │       │   │   └── annotation/
+│       │       │   ├── DeviceDetailsDTO.java
+│       │       │   ├── DeviceDTO.java
+│       │       │   ├── DeviceUserMappingDTO.java
+│       │       │   ├── SyncEvent.java
+│       │       │   ├── UserDetailsDTO.java
+│       │       │   └── UserDTO.java
+│       │       ├── entities/
+│       │       │   ├── Device.java
+│       │       │   ├── DeviceUserMapping.java
+│       │       │   └── User.java
+│       │       ├── handlers/
+│       │       │   └── exceptions/model/
+│       │       │       ├── CustomException.java
+│       │       │       ├── ExceptionHandlerResponseDTO.java
+│       │       │       └── ResourceNotFoundException.java
+│       │       │   └── RestExceptionHandler.java
+│       │       ├── repositories/
+│       │       │   ├── DeviceRepository.java
+│       │       │   ├── DeviceUserMappingRepository.java
+│       │       │   └── UserRepository.java
+│       │       ├── security/
+│       │       │   ├── JwtAuthenticationFilter.java
+│       │       │   └── JwtUtils.java
+│       │       ├── services/
+│       │       │   ├── DeviceService.java
+│       │       │   ├── SyncConsumer.java
+│       │       │   ├── SyncPublisher.java
+│       │       │   └── UserService.java
+│       │       └── DemoApplication.java
+│       └── resources/
+│           └── application.properties
+├── test/
+├── target/
+├── Dockerfile
+├── .gitignore
+├── .gitattributes
+└── pom.xml
+```
 
-## Collaborate with your team
+```
 
-* [Invite team members and collaborators](https://docs.gitlab.com/ee/user/project/members/)
-* [Create a new merge request](https://docs.gitlab.com/ee/user/project/merge_requests/creating_merge_requests.html)
-* [Automatically close issues from merge requests](https://docs.gitlab.com/ee/user/project/issues/managing_issues.html#closing-issues-automatically)
-* [Enable merge request approvals](https://docs.gitlab.com/ee/user/project/merge_requests/approvals/)
-* [Set auto-merge](https://docs.gitlab.com/user/project/merge_requests/auto_merge/)
+authentication/
+├── .idea/
+├── .mvn/
+│   └── wrapper/
+├── src/
+│   └── main/
+│       ├── java/
+│       │   └── com/example/authentication/
+│       │       ├── config/
+│       │       │   └── RabbitConfig.java
+│       │       ├── controller/
+│       │       │   └── AuthController.java
+│       │       ├── dto/
+│       │       │   ├── AuthRequest.java
+│       │       │   ├── RegisterDTO.java
+│       │       │   └── UserDTO.java
+│       │       ├── entities/
+│       │       │   ├── Role.java
+│       │       │   ├── SyncEvent.java
+│       │       │   └── User.java
+│       │       ├── repository/
+│       │       │   └── UserRepository.java
+│       │       ├── security/
+│       │       │   ├── CustomUserDetails.java
+│       │       │   ├── CustomUserDetailsService.java
+│       │       │   ├── JwtUtils.java
+│       │       │   └── SecurityConfig.java
+│       │       ├── service/
+│       │       │   ├── AuthService.java
+│       │       │   └── SyncPublisher.java
+│       │       └── AuthenticationApplication.java
+│       └── resources/
+│           ├── static/
+│           ├── templates/
+│           └── application.properties
+├── test/
+├── target/
+├── Dockerfile
+├── HELP.md
+├── pom.xml
+├── mvnw
+├── mvnw.cmd
+└── postman_auth.json
 
-## Test and Deploy
+```
 
-Use the built-in continuous integration in GitLab.
+```
 
-* [Get started with GitLab CI/CD](https://docs.gitlab.com/ee/ci/quick_start/)
-* [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/ee/user/application_security/sast/)
-* [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/ee/topics/autodevops/requirements.html)
-* [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/ee/user/clusters/agent/)
-* [Set up protected environments](https://docs.gitlab.com/ee/ci/environments/protected_environments.html)
+user/
+├── .idea/
+├── .mvn/
+│   └── wrapper/
+├── src/
+│   └── main/
+│       ├── java/
+│       │   └── com/example/demo/
+│       │       ├── config/
+│       │       │   ├── RabbitConfig.java
+│       │       │   └── SecurityConfig.java
+│       │       ├── controllers/
+│       │       │   └── UserController.java
+│       │       ├── dtos/
+│       │       │   ├── builders/
+│       │       │   │   └── UserBuilder.java
+│       │       │   ├── validators/
+│       │       │   │   └── annotation/
+│       │       │   ├── AgeValidator.java
+│       │       │   ├── SyncEvent.java
+│       │       │   ├── UserDetailsDTO.java
+│       │       │   └── UserDTO.java
+│       │       ├── entities/
+│       │       │   └── User.java
+│       │       ├── handlers/
+│       │       │   └── exceptions/model/
+│       │       │       ├── CustomException.java
+│       │       │       ├── ExceptionHandlerResponseDTO.java
+│       │       │       └── ResourceNotFoundException.java
+│       │       │   └── RestExceptionHandler.java
+│       │       ├── repositories/
+│       │       │   └── UserRepository.java
+│       │       ├── security/
+│       │       │   ├── JwtAuthenticationFilter.java
+│       │       │   └── JwtUtils.java
+│       │       ├── services/
+│       │       │   ├── SyncPublisher.java
+│       │       │   ├── UserService.java
+│       │       │   └── UserSyncListener.java
+│       │       └── DemoApplication.java
+│       └── resources/
+│           └── application.properties
+├── test/
+├── target/
+├── Dockerfile
+├── .gitignore
+├── .gitattributes
+└── pom.xml
+```
+monitoring/
+├── .idea/
+├── .mvn/
+│   └── wrapper/
+├── src/
+│   └── main/
+│       ├── java/
+│       │   └── com/example/demo/
+│       │       ├── config/
+│       │       │   └── RabbitConfig.java
+│       │       ├── controllers/
+│       │       │   └── MonitoringController.java
+│       │       ├── dtos/
+│       │       │   ├── ConsumptionPointDTO.java
+│       │       │   ├── MeasurementMessage.java
+│       │       │   └── SyncEvent.java
+│       │       ├── entities/
+│       │       │   ├── Device.java
+│       │       │   ├── DeviceUserMapping.java
+│       │       │   ├── HourlyConsumption.java
+│       │       │   ├── HourlyConsumptionId.java
+│       │       │   └── User.java
+│       │       ├── listeners/
+│       │       │   ├── MeasurementConsumer.java
+│       │       │   └── SyncConsumer.java
+│       │       ├── repositories/
+│       │       │   ├── DeviceRepository.java
+│       │       │   ├── DeviceUserMappingRepository.java
+│       │       │   ├── HourlyConsumptionRepository.java
+│       │       │   └── UserRepository.java
+│       │       ├── services/
+│       │       │   └── MonitoringService.java
+│       │       └── DemoApplication.java
+│       └── resources/
+│           └── application.properties
+├── test/
+├── target/
+├── Dockerfile
+├── .gitignore
+├── .gitattributes
+└── pom.xml
 
-***
 
-# Editing this README
+```
+load-balancer/
+├── .idea/
+├── .mvn/
+│   └── wrapper/
+├── src/
+│   └── main/
+│       ├── java/
+│       │   └── com/example/demo/
+│       │       ├── config/
+│       │       │   ├── LBConfig.java
+│       │       │   └── RabbitConfig.java
+│       │       ├── dtos/
+│       │       │   └── MeasurementMessage.java
+│       │       ├── service/
+│       │       │   └── LoadBalancerService.java
+│       │       └── DemoApplication.java
+│       └── resources/
+│           └── application.properties
+├── test/
+├── target/
+├── Dockerfile
+├── .gitignore
+└── pom.xml
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
 
-## Suggestions for a good README
+support/
+├── .idea/
+├── .mvn/
+│   └── wrapper/
+├── src/
+│   └── main/
+│       ├── java/
+│       │   └── com/example/demo/
+│       │       ├── config/
+│       │       │   └── RestClientConfig.java
+│       │       ├── controllers/
+│       │       │   └── TicketController.java
+│       │       ├── dtos/
+│       │       │   ├── ChatMessageDTO.java
+│       │       │   └── TicketDTO.java
+│       │       ├── entities/
+│       │       │   └── SupportTicket.java
+│       │       ├── repositories/
+│       │       │   └── TicketRepository.java
+│       │       ├── services/
+│       │       │   ├── AiAssistantService.java
+│       │       │   └── SupportService.java
+│       │       └── DemoApplication.java
+│       └── resources/
+│           └── application.properties
+├── test/
+├── target/
+├── Dockerfile
+├── .gitignore
+└── pom.xml
 
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
 
-## Name
-Choose a self-explaining name for your project.
-
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
-
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
-
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
-
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
-
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
-
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
-
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
-
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
-
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
-
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
-
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
-
-## License
-For open source projects, say how it is licensed.
-
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+websocket/
+├── .idea/
+├── .mvn/
+│   └── wrapper/
+├── src/
+│   └── main/
+│       ├── java/
+│       │   └── com/example/demo/
+│       │       ├── config/
+│       │       │   ├── RabbitConfig.java
+│       │       │   └── WebSocketConfig.java
+│       │       ├── dtos/
+│       │       │   └── OverconsumptionEvent.java
+│       │       ├── listeners/
+│       │       │   └── RabbitMQToWebSocketBridge.java
+│       │       └── DemoApplication.java
+│       └── resources/
+│           └── application.properties
+├── test/
+├── target/
+├── Dockerfile
+├── .gitignore
+└── pom.xml
